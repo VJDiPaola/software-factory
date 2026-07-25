@@ -1,0 +1,64 @@
+name: ci
+
+# Two jobs on purpose.
+#   tests    - the factory's own test suite
+#   factory  - the factory running its demo spec end to end, asserting the
+#              documented first-pass yield. If a change silently improves or
+#              degrades yield, this fails and someone has to say so out loud.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+
+  factory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+
+      - name: Run the factory on the demo spec
+        run: python -m factory run --spec specs/retry-helper.yaml --no-color
+
+      - name: Assert the documented first-pass yield
+        run: |
+          python - <<'PY'
+          import json, sys
+          m = json.load(open("runs/latest.json"))
+          fpy = m["metrics"]["first_pass_yield"]
+          expected = 2/3
+          print(f"first-pass yield: {fpy:.4f} (expected {expected:.4f})")
+          if abs(fpy - expected) > 1e-3:
+              sys.exit(f"first-pass yield changed: {fpy:.4f} != {expected:.4f}")
+          if m["metrics"]["cost_usd"] != 0.0:
+              sys.exit("seeded run must cost $0")
+          if m["metrics"]["final_yield"] != 1.0:
+              sys.exit("final yield regressed")
+          print("yield unchanged")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: run-manifest
+          path: runs/latest.json

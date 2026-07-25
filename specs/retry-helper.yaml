@@ -1,0 +1,38 @@
+name: retry-helper
+goal: >
+  Ship a small retry library with exponential backoff and full jitter, safe to
+  use around network calls, that never makes a process uninterruptible.
+language: python
+
+units:
+  - id: backoff
+    goal: Delay calculation with geometric growth, a ceiling, and optional full jitter.
+    owns:
+      - retrylib/__init__.py
+      - retrylib/backoff.py
+    acceptance:
+      - id: grows
+        description: Delay grows geometrically with the attempt number.
+        proven_by: tests/test_retrylib.py::test_backoff_grows_geometrically
+      - id: clamps
+        description: Delay never exceeds max_delay.
+        proven_by: tests/test_retrylib.py::test_backoff_clamps_at_max
+
+  - id: retry-decorator
+    goal: Decorator that retries a callable, sleeping by the computed backoff.
+    owns:
+      - retrylib/decorator.py
+    depends_on: [backoff]
+    acceptance:
+      - id: retries-transient
+        description: Retries transient failures and returns the eventual success.
+        proven_by: tests/test_retrylib.py::test_retry_succeeds_after_transient_failures
+      - id: interruptible
+        description: KeyboardInterrupt propagates immediately and is never retried.
+        proven_by: tests/test_retrylib.py::test_retry_does_not_swallow_keyboard_interrupt
+
+  - id: tests
+    goal: Test suite proving every acceptance criterion above.
+    owns:
+      - tests/test_retrylib.py
+    depends_on: [backoff, retry-decorator]
